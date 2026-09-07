@@ -1,0 +1,51 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "auping-connect-bridge"
+version = "0.1.0"
+description = "Home Assistant / MQTT bridge for Auping motorized beds — reads and drives them over the Auping Connect module's local HTTP API."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = [
+    "aiohttp>=3.9",
+    "pyyaml>=6.0",
+    "ha-mqtt-sdk>=1.0.0,<2.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "pytest-cov>=5.0",
+    "mypy>=1.9",
+    "ruff>=0.4",
+    "types-PyYAML>=6.0",
+]
+
+[project.scripts]
+auping-connect-bridge = "auping_connect_bridge.main:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["auping_connect_bridge"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+exclude = "^\\.venv/"
+
+[[tool.mypy.overrides]]
+module = "yaml.*"
+ignore_missing_imports = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

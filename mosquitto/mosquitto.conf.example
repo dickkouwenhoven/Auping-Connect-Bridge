@@ -1,0 +1,16 @@
+# Mosquitto config for LOCAL DEVELOPMENT ONLY — anonymous access, no
+# TLS. Do not use this on a network you don't control.
+#
+# You almost certainly don't need this file at all: you already run a
+# Mosquitto broker in its own Docker environment — just point the
+# bridge's config.yaml `mqtt.host` at that broker instead of using
+# docker-compose.yml's bundled one. This file exists for spinning up
+# the bridge in isolation (e.g. to test against a real bed without
+# touching your production HA/MQTT stack).
+
+listener 1883
+allow_anonymous true
+
+persistence true
+persistence_location /mosquitto/data/
+log_dest stdout

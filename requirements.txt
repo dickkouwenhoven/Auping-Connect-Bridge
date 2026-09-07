@@ -1,0 +1,9 @@
+# pyproject.toml is the source of truth for version ranges — this
+# file exists for simple `pip install -r requirements.txt` workflows
+# (Docker layers, CI) rather than duplicating that logic.
+
+-e .
+
+aiohttp>=3.9
+pyyaml>=6.0
+ha-mqtt-sdk>=1.0.0,<2.0.0

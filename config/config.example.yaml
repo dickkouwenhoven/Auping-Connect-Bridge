@@ -1,0 +1,69 @@
+# Example configuration for the Auping Connect Bridge.
+#
+# This example matches a setup like: one Connect module (no sync
+# cable) driving two independent bed frames, three motors each. Two
+# angle sensors (e.g. Witmotion WT901EWiFi) are shown on bed_a: one on
+# the back, one on the head. Any motor can have a sensor — this is
+# just an illustrative example, not a limit.
+
+connect_module:
+  ip: 192.168.1.50           # from the Auping Connect app -> Settings
+  x_key: "abcdefgh"          # from the Auping Connect app -> Settings -> Share
+  topology: independent      # independent | pushed_together | single
+
+beds:
+  - id: bed_a                # left frame — becomes the HA device name
+    cbu: 1                   # 1 = left, 2 = right (independent topology only)
+    motors:
+      - id: motor_1           # protocol slot — do not change
+        # role omitted: defaults to "head" for a 3-motor bed
+        travel_time_up_ms: 13000
+        travel_time_down_ms: 13000
+        position_source: sensor
+        sensor_topic: sensors/wt901/bed_a/head
+        # The head panel hinges off the TOP of the back panel, not off
+        # the fixed frame — so a sensor mounted on it reads its
+        # ABSOLUTE tilt (back's angle + head's own fold combined), not
+        # the head's fold angle relative to the back. relative_to_motor
+        # tells the bridge to subtract motor_2's (the back's) live
+        # angle before converting to a position. Only meaningful when
+        # the referenced motor is also sensor-backed. Calibrate
+        # angle_closed/open_degrees against the CORRECTED (relative)
+        # angle, not the raw sensor reading.
+        relative_to_motor: motor_2
+        angle_closed_degrees: 0      # sensor reading, relative to back, when head is fully down
+        angle_open_degrees: 45       # sensor reading, relative to back, when head is fully up
+      - id: motor_2
+        # role omitted: defaults to "back" for a 3-motor bed
+        travel_time_up_ms: 33000
+        travel_time_down_ms: 33000
+        position_source: sensor
+        sensor_topic: sensors/wt901/bed_a/back
+        angle_closed_degrees: 0      # sensor reading when the back is fully down
+        angle_open_degrees: 60       # sensor reading when the back is fully up
+      - id: motor_3
+        # role omitted: defaults to "legs" for a 3-motor bed
+        travel_time_up_ms: 14000
+        travel_time_down_ms: 14000
+
+  - id: bed_b                # right frame
+    cbu: 2
+    motors:
+      - id: motor_1
+        travel_time_up_ms: 13000
+        travel_time_down_ms: 13000
+      - id: motor_2
+        travel_time_up_ms: 33000
+        travel_time_down_ms: 33000
+      - id: motor_3
+        travel_time_up_ms: 14000
+        travel_time_down_ms: 14000
+
+mqtt:
+  host: 192.168.1.10          # your Mosquitto container's host/IP
+  port: 1883
+  username: auping_bridge
+  password: "change_me"
+  discovery_prefix: homeassistant
+
+poll_interval_seconds: 30
