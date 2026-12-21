@@ -240,21 +240,40 @@ class BridgeOrchestrator:
         self._cancel_pending_seek(runtime)
 
         spec = runtime.spec
-        duration_ms = (
-            spec.travel_time_up_ms if action == MotorAction.UP else spec.travel_time_down_ms
+        sensor_backed = isinstance(runtime.provider, SensorPositionProvider)
+
+        if sensor_backed:
+            duration_ms = _SENSOR_COMMAND_MAX_DURATION_MS
+        else:
+            duration_ms = (
+                spec.travel_time_up_ms
+                if action == MotorAction.UP
+                else spec.travel_time_down_ms
+            )
+
+        command = MotorCommand.single_motor(
+            Side(spec.cbu),
+            spec.motor_slot,
+            action,
+            duration_ms,
         )
-        command = MotorCommand.single_motor(Side(spec.cbu), spec.motor_slot, action, duration_ms)
+
         await self._client.send_motor_command(command)
+
         if isinstance(runtime.provider, TimeEstimatePositionProvider):
             runtime.provider.on_command_sent(action)
-        # `confirmed` doesn't affect an UP/DOWN publish (cover_state_for
-        # returns opening/closing before ever looking at it) — passed
-        # for signature consistency only.
-        confirmed = not isinstance(runtime.provider, TimeEstimatePositionProvider)
-        await self._publish_motion(runtime, action, confirmed=confirmed)
 
-        runtime.settle_task = asyncio.create_task(self._auto_settle(runtime, duration_ms, action))
+        await self._publish_motion(
+            runtime,
+            action,
+            confirmed=sensor_backed,
+        )
 
+        if not sensor_backed:
+            runtime.settle_task = asyncio.create_task(
+                self._auto_settle(runtime, duration_ms, action)
+            )
+    
     async def _auto_settle(
         self, runtime: _MotorRuntime, duration_ms: int, action: MotorAction
     ) -> None:
