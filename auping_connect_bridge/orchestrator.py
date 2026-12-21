@@ -74,6 +74,8 @@ _SEEK_POLL_INTERVAL_SECONDS = 0.25
 # before we detect arrival.
 _SEEK_SAFETY_MARGIN = 1.5
 _SEEK_MIN_MARGIN_MS = 1000
+# Safety timeout for sensor-controlled motor commands.
+_SENSOR_COMMAND_MAX_DURATION_MS = 50_000
 
 
 @dataclass
@@ -157,15 +159,8 @@ class BridgeOrchestrator:
             return
 
         action = MotorAction.UP if target > current else MotorAction.DOWN
-        distance = abs(target - current)
-        base_travel_ms = (
-            runtime.spec.travel_time_up_ms
-            if action == MotorAction.UP
-            else runtime.spec.travel_time_down_ms
-        )
-        estimated_ms = base_travel_ms * (distance / 100)
-        command_duration_ms = int(estimated_ms * _SEEK_SAFETY_MARGIN) + _SEEK_MIN_MARGIN_MS
-
+        command_duration_ms = _SENSOR_COMMAND_MAX_DURATION_MS
+        
         self._cancel_pending_settle(runtime)
         self._cancel_pending_seek(runtime)
 
@@ -211,7 +206,7 @@ class BridgeOrchestrator:
             "set_position timed out before confirming arrival at %s%% for %s",
             target, runtime.spec.unique_id,
         )
-        await self._publish_motion(runtime, MotorAction.STOP, confirmed=True)
+        await self._send_stop_command(runtime)
 
     async def _send_stop_command(self, runtime: _MotorRuntime) -> None:
         """The actual STOP command + position finalization + publish.
