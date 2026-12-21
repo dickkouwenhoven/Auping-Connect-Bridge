@@ -323,3 +323,41 @@ async def test_manual_stop_cancels_pending_seek(
     await asyncio.sleep(0.05)
 
     assert len(client.sent_commands) == commands_after_manual_stop
+
+
+@pytest.mark.asyncio
+async def test_sensor_motor_manual_open_uses_safety_timeout(
+    config: BridgeConfig,
+) -> None:
+    client = FakeClient()
+    orchestrator = BridgeOrchestrator(config, client)  # type: ignore[arg-type]
+
+    await orchestrator.open("bed_a_motor_2")
+
+    payload = client.sent_commands[0].to_payload()
+
+    assert payload["motor_2"] == {
+        "Action": int(MotorAction.UP),
+        "TimeInMs": 120_000,
+    }
+
+    runtime = orchestrator._motors["bed_a_motor_2"]
+    assert runtime.settle_task is None
+
+
+@pytest.mark.asyncio
+async def test_sensor_motor_manual_stop_stops_immediately(
+    config: BridgeConfig,
+) -> None:
+    client = FakeClient()
+    orchestrator = BridgeOrchestrator(config, client)  # type: ignore[arg-type]
+
+    await orchestrator.open("bed_a_motor_2")
+    await orchestrator.stop("bed_a_motor_2")
+
+    payload = client.sent_commands[-1].to_payload()
+
+    assert payload["motor_2"] == {
+        "Action": 0,
+        "TimeInMs": 0,
+    }
