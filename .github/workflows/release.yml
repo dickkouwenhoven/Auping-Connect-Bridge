@@ -1,13 +1,5 @@
-name: Release
 
-# Nothing here is published to PyPI — this is a single application,
-# not a library (that distinction is exactly what changed when this
-# repo went from two packages to one). "Release" means building and
-# pushing the Docker image instead.
-#
-# Uses GitHub Container Registry (ghcr.io) since it needs no extra
-# secrets beyond the built-in GITHUB_TOKEN. Swap the registry/login
-# step if you'd rather push to Docker Hub or somewhere else.
+name: Release
 
 on:
   push:
@@ -17,24 +9,27 @@ on:
 jobs:
   docker:
     runs-on: ubuntu-latest
+
     permissions:
       contents: read
       packages: write
-    steps:
-      - uses: actions/checkout@v4
 
-      - name: Log in to GHCR
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push
+      - name: Build and push Docker image
         uses: docker/build-push-action@v5
         with:
           context: .
           push: true
           tags: |
-            ghcr.io/${{ github.repository }}:${{ github.ref_name }}
-            ghcr.io/${{ github.repository }}:latest
+            ghcr.io/dickkouwenhoven/auping-connect-bridge:${{ github.ref_name }}
+            ghcr.io/dickkouwenhoven/auping-connect-bridge:latest
