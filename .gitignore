@@ -30,3 +30,9 @@ config/config.yaml
 
 # OS
 .DS_Store
+
+# Runtime state files
+/state=closed
+/state=closing
+/state=opening
+/state=stopped

@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import logging
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
 
 import auping_connect_bridge.main as main_module
+from auping_connect_bridge.config import BridgeConfig
 
 
 def make_run_mocks(
@@ -13,12 +16,11 @@ def make_run_mocks(
     *,
     wait_error: Exception | None = None,
     signal_error: bool = False,
-) -> dict[str, object]:
-    calls: dict[str, object] = {
+) -> dict[str, Any]:
+    calls: dict[str, Any] = {
         "signals": [],
         "plugins": [],
     }
-
     config = SimpleNamespace(
         connect_module=SimpleNamespace(
             host="192.0.2.1",
@@ -34,7 +36,7 @@ def make_run_mocks(
     )
 
     monkeypatch.setattr(
-        main_module.BridgeConfig,
+        BridgeConfig,
         "from_yaml",
         staticmethod(lambda path: config),
     )
@@ -83,7 +85,7 @@ def make_run_mocks(
             calls["sdk_mqtt_client"] = async_mqtt_client
 
         def use_plugin(self, name: str, registered_plugin: object) -> None:
-            calls["plugins"].append((name, registered_plugin))  # type: ignore[union-attr]
+            calls["plugins"].append((name, registered_plugin))
 
         async def run(self) -> None:
             calls["sdk_run"] = True
@@ -130,7 +132,7 @@ def make_run_mocks(
             sig: object,
             callback: object,
         ) -> None:
-            calls["signals"].append(sig)  # type: ignore[union-attr]
+            calls["signals"].append(sig)
             if signal_error:
                 raise NotImplementedError
 
@@ -165,8 +167,8 @@ async def test_run_starts_and_shuts_down_all_components(
     assert calls["event_waited"] is True
     assert calls["sensor_feed_stopped"] is True
     assert calls["sdk_shutdown"] is True
-    assert len(calls["signals"]) == 2  # type: ignore[arg-type]
-    assert calls["plugins"][0][0] == "auping"  # type: ignore[index]
+    assert len(calls["signals"]) == 2
+    assert calls["plugins"][0][0] == "auping"
 
 
 @pytest.mark.asyncio
@@ -206,7 +208,7 @@ def test_main_uses_environment_config_path(
     run_coroutine = Mock(return_value="coroutine")
 
     monkeypatch.setenv("AUPING_BRIDGE_CONFIG", "/tmp/custom.yaml")
-    monkeypatch.setattr(main_module.logging, "basicConfig", Mock())
+    monkeypatch.setattr(logging, "basicConfig", Mock())
     monkeypatch.setattr(main_module, "run", run_coroutine)
     monkeypatch.setattr(
         main_module,
@@ -227,7 +229,7 @@ def test_main_uses_default_config_path(
     run_coroutine = Mock(return_value="coroutine")
 
     monkeypatch.delenv("AUPING_BRIDGE_CONFIG", raising=False)
-    monkeypatch.setattr(main_module.logging, "basicConfig", Mock())
+    monkeypatch.setattr(logging, "basicConfig", Mock())
     monkeypatch.setattr(main_module, "run", run_coroutine)
     monkeypatch.setattr(
         main_module,

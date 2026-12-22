@@ -1,17 +1,18 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any, cast
 
-import auping_connect_bridge.sensor_feed as sensor_feed_module
-
+import aiomqtt
+import pytest
 from ha_mqtt_sdk.config.mqtt import MQTTSettings
 
 from auping_connect_bridge.mapping import MotorEntitySpec
 from auping_connect_bridge.position import SensorPositionProvider
 from auping_connect_bridge.sensor_feed import SensorFeed
-
 
 BACK_SPEC = MotorEntitySpec(
     unique_id="bed_a_motor_2",
@@ -181,10 +182,13 @@ async def test_sensor_feed_without_reading_callback() -> None:
 async def test_sensor_feed_start_and_stop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    clients: list[Any] = []
+
     class FakeMQTTClient:
         def __init__(self, **kwargs: object) -> None:
             self.subscriptions: list[str] = []
             self.exited = False
+            clients.append(self)
 
         async def __aenter__(self) -> FakeMQTTClient:
             return self
@@ -201,25 +205,21 @@ async def test_sensor_feed_start_and_stop(
             self.subscriptions.append(topic)
 
         @property
-        def messages(self):
-            async def message_stream():
+        def messages(self) -> AsyncIterator[Any]:
+            async def message_stream() -> AsyncIterator[Any]:
                 await asyncio.Event().wait()
                 yield None
 
             return message_stream()
 
-    monkeypatch.setattr(
-        sensor_feed_module.aiomqtt,
-        "Client",
-        FakeMQTTClient,
-    )
+    monkeypatch.setattr(aiomqtt, "Client", FakeMQTTClient)
 
     feed, _, _ = make_feed([BACK_SPEC])
 
     await feed.start()
 
     assert feed._client is not None
-    assert feed._client.subscriptions == [BACK_SPEC.sensor_topic]
+    assert clients[0].subscriptions == [BACK_SPEC.sensor_topic]
 
     await feed.stop()
 
@@ -242,13 +242,14 @@ async def test_sensor_feed_stop_without_start() -> None:
 
     assert feed._client is None
 
+
 async def test_sensor_feed_listen_processes_messages() -> None:
     feed, orchestrator, readings = make_feed([BACK_SPEC])
 
     class FakeMQTTClient:
         @property
-        def messages(self):
-            async def message_stream():
+        def messages(self) -> AsyncIterator[Any]:
+            async def message_stream() -> AsyncIterator[Any]:
                 yield SimpleNamespace(
                     topic="sensors/unknown",
                     payload=b"30",
@@ -260,7 +261,7 @@ async def test_sensor_feed_listen_processes_messages() -> None:
 
             return message_stream()
 
-    feed._client = FakeMQTTClient()  # type: ignore[assignment]
+    feed._client = cast(aiomqtt.Client, FakeMQTTClient())
 
     await feed._listen()
 
@@ -275,8 +276,8 @@ async def test_sensor_feed_listen_handles_string_payload() -> None:
 
     class FakeMQTTClient:
         @property
-        def messages(self):
-            async def message_stream():
+        def messages(self) -> AsyncIterator[Any]:
+            async def message_stream() -> AsyncIterator[Any]:
                 yield SimpleNamespace(
                     topic=BACK_SPEC.sensor_topic,
                     payload="30",
@@ -284,7 +285,7 @@ async def test_sensor_feed_listen_handles_string_payload() -> None:
 
             return message_stream()
 
-    feed._client = FakeMQTTClient()  # type: ignore[assignment]
+    feed._client = cast(aiomqtt.Client, FakeMQTTClient())
 
     await feed._listen()
 
@@ -292,4 +293,3 @@ async def test_sensor_feed_listen_handles_string_payload() -> None:
     assert provider is not None
     assert provider.current_position() == 50
     assert readings == [(BACK_SPEC.unique_id, 50)]
-

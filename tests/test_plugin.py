@@ -8,7 +8,6 @@ from ha_mqtt_sdk import HADomain
 from ha_mqtt_sdk.builders.topic_manager import build_command_topic
 from ha_mqtt_sdk.core.entity_factory import build_registration, create_entity
 
-import auping_connect_bridge.plugin as plugin_module
 from auping_connect_bridge.auping import ConnectModuleInfo, MotorAction
 from auping_connect_bridge.config import BridgeConfig
 from auping_connect_bridge.mapping import MotorEntitySpec, build_motor_entity_specs
@@ -185,13 +184,18 @@ async def test_time_estimated_position_is_published(
     specs = build_motor_entity_specs(plugin_config)
     time_spec = next(spec for spec in specs if spec.is_time_estimated)
 
-    plugin.orchestrator.position_readings = lambda: [(time_spec, 42)]
+    monkeypatch.setattr(
+        plugin.orchestrator,
+        "position_readings",
+        lambda: [(time_spec, 42)],
+    )
 
     async def stop_after_first_cycle(delay: float) -> None:
         raise asyncio.CancelledError
 
     monkeypatch.setattr(
-        "auping_connect_bridge.plugin.asyncio.sleep",
+        asyncio,
+        "sleep",
         stop_after_first_cycle,
     )
 
@@ -216,7 +220,6 @@ async def test_sensor_position_is_published_without_duplicate(
 
     await plugin.publish_sensor_reading(sensor_spec, 70)
     await plugin.publish_sensor_reading(sensor_spec, 70)
-
     position_entity = plugin._position_sensor_entities[sensor_spec.unique_id]
     target_entity = plugin._target_number_entities[sensor_spec.unique_id]
 
@@ -244,7 +247,6 @@ async def test_handle_cover_open_command(
 
     assert topic is not None
     await plugin.handle_command(topic, "OPEN")
-
     open_mock.assert_awaited_once_with("bed_a_motor_2")
 
 
@@ -263,7 +265,6 @@ async def test_handle_cover_close_command(
         "bed_a_motor_2",
         "homeassistant",
     )
-
     assert topic is not None
     await plugin.handle_command(topic, "CLOSE")
 
@@ -279,7 +280,6 @@ async def test_handle_cover_stop_command(
     plugin = AupingPlugin(plugin_config, Mock())
     stop_mock = AsyncMock()
     monkeypatch.setattr(plugin.orchestrator, "stop", stop_mock)
-
     topic = build_command_topic(
         HADomain.COVER,
         "bed_a_motor_2",
@@ -311,7 +311,6 @@ async def test_handle_number_command(
         "bed_a_motor_2_target",
         "homeassistant",
     )
-
     assert topic is not None
     await plugin.handle_command(topic, "70.6")
 
@@ -331,7 +330,6 @@ async def test_handle_invalid_number_command(
         "set_position",
         set_position_mock,
     )
-
     topic = build_command_topic(
         HADomain.NUMBER,
         "bed_a_motor_2_target",
@@ -350,7 +348,6 @@ async def test_handle_unrecognized_command_topic(
     sdk_mock: Mock,
 ) -> None:
     plugin = AupingPlugin(plugin_config, Mock())
-
     await plugin.handle_command(
         "homeassistant/cover/bed_a_motor_2",
         "OPEN",
@@ -367,7 +364,6 @@ async def test_on_motion_changed_updates_cover_state(
 
     spec = build_motor_entity_specs(plugin_config)[0]
     cover_entity = plugin._cover_entities[spec.unique_id]
-
     await plugin._on_motion_changed(
         spec,
         MotorAction.UP,
@@ -389,7 +385,6 @@ async def test_on_status_updates_firmware_and_availability(
 ) -> None:
     plugin = AupingPlugin(plugin_config, Mock())
     await plugin.setup(sdk_mock)
-
     info = ConnectModuleInfo(
         name="Auping",
         ip="192.168.1.100",
@@ -426,7 +421,6 @@ async def test_on_unavailable_marks_entities_unavailable(
         assert call.args[1] is False
 
 
-
 @pytest.mark.asyncio
 async def test_handle_command_unknown_domain(
     plugin_config: BridgeConfig,
@@ -446,7 +440,6 @@ async def test_handle_unknown_cover_command(
     sdk_mock: Mock,
 ) -> None:
     plugin = AupingPlugin(plugin_config, Mock())
-
     await plugin._handle_cover_command(
         "bed_a_motor_1",
         "UNKNOWN",
@@ -467,7 +460,6 @@ async def test_handle_number_command_with_whitespace(
         "set_position",
         set_position,
     )
-
     await plugin._handle_number_command(
         "bed_a_motor_2_target",
         " 75.4 ",
@@ -508,7 +500,6 @@ async def test_start_creates_background_tasks(
 
     assert plugin._poll_task is not None
     assert plugin._position_task is not None
-
     await plugin.stop()
 
     assert plugin._poll_task is None
@@ -572,7 +563,6 @@ async def test_publish_positions_forever_publishes_changed_values(
     specs = build_motor_entity_specs(plugin_config)
     time_spec = next(spec for spec in specs if spec.is_time_estimated)
     sensor_spec = next(spec for spec in specs if not spec.is_time_estimated)
-
     plugin._last_position_values[time_spec.unique_id] = 20
 
     monkeypatch.setattr(
@@ -590,7 +580,7 @@ async def test_publish_positions_forever_publishes_changed_values(
         raise asyncio.CancelledError
 
     monkeypatch.setattr(
-        plugin_module.asyncio,
+        asyncio,
         "sleep",
         cancel_after_one_iteration,
     )
@@ -624,7 +614,7 @@ async def test_publish_positions_skips_missing_entity(
         raise asyncio.CancelledError
 
     monkeypatch.setattr(
-        plugin_module.asyncio,
+        asyncio,
         "sleep",
         cancel_after_one_iteration,
     )

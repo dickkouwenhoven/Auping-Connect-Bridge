@@ -138,10 +138,6 @@ class BridgeOrchestrator:
                 readings.append((spec, None))
                 continue
 
-            head_degrees = self.estimated_angle_degrees(spec.unique_id)
-            if head_degrees is None:
-                head_degrees = spec.angle_closed_degrees
-
             parent = self._motors[spec.relative_to_unique_id].spec
 
             assert parent.angle_closed_degrees is not None
@@ -149,7 +145,12 @@ class BridgeOrchestrator:
             assert spec.angle_closed_degrees is not None
             assert spec.angle_open_degrees is not None
 
+            head_degrees = self.estimated_angle_degrees(spec.unique_id)
+            if head_degrees is None:
+                head_degrees = spec.angle_closed_degrees
+
             total_degrees = parent_degrees + head_degrees
+
             closed_degrees = (
                 parent.angle_closed_degrees + spec.angle_closed_degrees
             )
