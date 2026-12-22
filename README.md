@@ -1,132 +1,299 @@
-# Auping-Connect-Bridge
 
-Home Assistant / MQTT bridge for Auping motorized beds — reads and
-drives them over the Auping Connect module's local HTTP API, exposes
-them to Home Assistant via MQTT discovery.
+# Auping Connect Bridge
 
-One package, one `pyproject.toml`, same pattern as Dirigera-Bridge:
+A local Home Assistant / MQTT bridge for Auping motorized beds.
 
+The bridge communicates with the Auping Connect module through its local HTTP API and exposes the configured motors to Home Assistant using MQTT discovery.
+
+It supports:
+- Independent or synchronized bed configurations.
+- Opening, closing and stopping individual motors.
+- Time-estimated motor positions.
+- Sensor-backed motor positions using external angle measurements.
+- Combined position calculation for a motor mounted relative to another motor, such as a headrest mounted on a backrest.
+- MQTT discovery and Home Assistant availability reporting.
+- Target-position control for sensor-backed motors.
+
+## Architecture
+
+```text
+Auping Connect module
+        |
+        | Local HTTP API
+        |
+Auping Connect Bridge
+        |
+        +------ MQTT ------ Home Assistant
+        |                    |
+        |                    +-- Cover entities
+        |                    +-- Position sensors
+        |                    +-- Target number entities
+        |                    +-- Firmware diagnostic
+        |
+        +------ MQTT ------ External angle sensors
 ```
-auping_connect_bridge/
-  auping/          Protocol client for the Auping Connect local HTTP API.
-                    No MQTT/HA dependency — the one submodule that's
-                    conceptually "the API", same role dirigera_bridge/dirigera/
-                    plays in Dirigera-Bridge.
 
-  config.py         Config model: topology, roles, validation.
-  mapping.py        Config -> HA entity specs.
-  position.py       Time-estimated and sensor-backed position tracking.
-  orchestrator.py   Motor command orchestration, motion tracking.
-  plugin.py         The ha_mqtt_sdk integration: entities, commands, availability.
-  sensor_feed.py    External angle-sensor MQTT ingestion.
-  angle.py, angle_payload.py, state_mapping.py   Pure helper logic.
-  main.py           Entrypoint.
-```
+The bridge consists of the following main components:
 
-No duplicated logic and no duplicated tooling — one dependency list,
-one test suite, one CI pipeline, one Dockerfile.
+| Component | Responsibility |
+|---|---|
+| `auping/` | Local Auping Connect HTTP API client |
+| `config.py` | YAML configuration and validation |
+| `mapping.py` | Configuration to Home Assistant entities |
+| `position.py` | Time-estimated and sensor-backed position providers |
+| `orchestrator.py` | Motor commands, motion tracking and position calculation |
+| `plugin.py` | Home Assistant entities and MQTT command handling |
+| `sensor_feed.py` | Receiving external angle measurements over MQTT |
+| `angle.py` | Angle-to-position conversion |
+| `angle_payload.py` | Parsing sensor payloads |
+| `state_mapping.py` | Mapping motor states to Home Assistant cover states |
+| `main.py` | Application entry point |
 
-## Quick start
+## Requirements
+
+- Python 3.12 or newer.
+- An Auping Connect module accessible over the local network.
+- A working MQTT broker.
+- Home Assistant with MQTT integration and discovery enabled.
+
+The bridge communicates with the Connect module locally. It does not require the Auping cloud API.
+
+## Installation
+
+Clone the repository:
 
 ```bash
-make install   # editable install + dev deps
-make check     # lint + typecheck + test
+git clone https://github.com/dickkouwenhoven/Auping-Connect-Bridge.git
+cd Auping-Connect-Bridge
 ```
 
-Or with plain pip:
+Create and activate a virtual environment:
 
 ```bash
-pip install -r requirements-dev.txt
+python3 -m venv .venv
+source .venv/bin/activate
 ```
 
-## Running
-
-```bash
-cp config/config.example.yaml config/config.yaml
-# ...fill in your Connect module's IP/X-Key and MQTT details...
-AUPING_BRIDGE_CONFIG=./config/config.yaml python -m auping_connect_bridge.main
-```
-
-Connects to MQTT, registers all entities via HA discovery, subscribes
-to command topics, and polls `/api/config` on the configured interval
-for availability + firmware. Ctrl-C (SIGINT) or SIGTERM shuts down
-cleanly.
-
-## Docker
-
-```bash
-cp .env.example .env      # adjust as needed
-cp config/config.example.yaml config/config.yaml
-docker compose up -d
-```
-
-`docker-compose.yml` bundles a local Mosquitto for testing the bridge
-in isolation. In production, point `config.yaml`'s `mqtt.host` at
-your existing Mosquitto container instead — see the compose file's
-comments.
-
-## Configuration
-
-- `topology`: `independent` (two separate bed frames, each gets its
-  own entities — your setup), `pushed_together` (two frames driven as
-  one), or `single` (one bed frame)
-- Motor `role` (head/back/legs) can be omitted for 1/2/3-motor beds —
-  sensible defaults apply based on Auping's standard wiring convention
-- A sensor-backed motor needs `sensor_topic`, `angle_closed_degrees`,
-  and `angle_open_degrees` all set together
-
-See `config/config.example.yaml` for a full example.
-
-## Known limitation: ha_mqtt_sdk 1.0.0's COVER domain
-
-`HADomain.COVER`'s allowed field set doesn't include Home Assistant's
-real `position_topic` / `set_position_topic` — only a
-`position_command_topic` name HA's MQTT Cover integration doesn't
-actually read, and nothing for reporting a number back at all. So a
-cover entity here can only ever be `open`/`closed`/`opening`/
-`closing`/`stopped` — never a numeric slider.
-
-**Workaround in place:** every motor's cover reports coarse state via
-`state_mapping.cover_state_for()`. For sensor-backed motors, a
-*separate* `sensor` entity is additionally registered per motor,
-reporting the exact 0-100 number — so the real measurement is still
-visible in HA (history, graphs, automations), just not inside the
-cover widget itself.
-
-If you want a real position slider on the cover, `ha_mqtt_sdk`'s
-`COVER` schema would need `position_topic` added, plus a matching
-`update_position()`-style manager method — a change to
-[HA-MQTT-SDK](https://github.com/dickkouwenhoven/HA-MQTT-SDK) itself,
-out of scope for this repo.
-
-## Open item: WT901EWiFi → MQTT
-
-`auping_connect_bridge/sensor_feed.py` subscribes to whatever MQTT topic you configure
-per motor and accepts a bare number or JSON with a configurable key
-(default `"angle"`). What's **not yet confirmed**: how the
-WT901EWiFi's own angle reading actually reaches that topic — the
-sensor speaks Witmotion's own WiFi protocol (typically a raw TCP/UDP
-IMU stream), not MQTT natively. Something will need to bridge it —
-ESPHome, Tasmota, or a small adapter script — before `sensor_feed.py`
-has anything real to subscribe to.
-
-## What this bridge does NOT do (by design)
-
-- Favorite positions — build as an HA scene
-- Alarm clock — build as an HA automation
-- Snoring detection — needs a phone-local microphone; out of scope
-- "New firmware available" checks — no known Auping endpoint for
-  this; only the currently-installed firmware version is exposed (as
-  a diagnostic sensor)
-
-## Development
+Install the project and development dependencies:
 
 ```bash
 pip install -e ".[dev]"
-ruff check .
-mypy auping_connect_bridge
-pytest
 ```
 
-See `CHANGELOG.md` for what's built and `README_TEST.md` for the
-testing approach.
+## Configuration
+
+Copy the example configuration:
+
+```bash
+cp config/config.example.yaml config/config.yaml
+```
+
+Edit `config/config.yaml`:
+
+```yaml
+connect_module:
+  ip: 192.168.1.50
+  x_key: "YOUR_CONNECT_MODULE_X_KEY"
+  topology: independent
+
+beds:
+  - id: bed_a
+    cbu: 1
+    motors:
+      # Headrest: time-estimated, relative to the backrest.
+      - id: motor_1
+        travel_time_up_ms: 13000
+        travel_time_down_ms: 13000
+        position_source: time_estimate
+        relative_to_motor: motor_2
+        angle_closed_degrees: 0
+        angle_open_degrees: 45
+
+      # Backrest: externally measured angle.
+      - id: motor_2
+        travel_time_up_ms: 50000
+        travel_time_down_ms: 50000
+        position_source: sensor
+        sensor_topic: sensors/wt901/bed_a/back
+        angle_closed_degrees: 0
+        angle_open_degrees: 48
+
+      # Legs: time-estimated.
+      - id: motor_3
+        travel_time_up_ms: 14000
+        travel_time_down_ms: 14000
+
+mqtt:
+  host: 192.168.1.10
+  port: 1883
+  username: auping_bridge
+  password: "YOUR_MQTT_PASSWORD"
+  discovery_prefix: homeassistant
+
+poll_interval_seconds: 30
+```
+
+This is an illustrative one-bed configuration. Adapt the IP addresses, X-Key, travel times, calibration angles and MQTT settings to your installation.
+
+### Bed topology
+
+The `topology` setting determines how the bed frames are addressed:
+
+| Value | Description |
+|---|---|
+| `independent` | Each bed frame has its own entities and CBU (1 or 2). |
+| `pushed_together` | Two frames are controlled as one synchronized bed (CBU 0). |
+| `single` | One bed frame is controlled (CBU 0). |
+
+For `independent`, each configured bed must have a distinct CBU.
+
+### Motor roles
+
+For beds with one, two or three motors, roles are assigned automatically according to the standard motor-slot convention:
+
+| Motor count | Motor 1 | Motor 2 | Motor 3 |
+|---|---|---|---|
+| 1 | Back | — | — |
+| 2 | Back | Legs | — |
+| 3 | Head | Back | Legs |
+
+A role can also be specified explicitly in the configuration.
+
+### Position sources
+
+Each motor can use one of two position sources:
+
+**`time_estimate`**
+
+The position is estimated from the configured motor travel times. This is not a physical measurement. If a motor is stopped before completing its travel, its position remains an estimate.
+
+**`sensor`**
+
+The position is calculated from an external angle measurement. The configuration must specify:
+- `sensor_topic`
+- `angle_closed_degrees`
+- `angle_open_degrees`
+
+The two calibration angles correspond to the motor's fully closed and fully open positions. They do not have to be in ascending order.
+
+### Relative motor positions
+
+Some bed panels are mounted on another moving panel rather than directly on the fixed frame.
+
+For example, the headrest hinges off the backrest. Its absolute angle relative to the frame consists of:
+
+```text
+Backrest angle + Headrest angle relative to backrest
+```
+
+The bridge supports this configuration using `relative_to_motor`.
+
+The child motor must use `time_estimate`, and its parent must use `sensor`. Both motors need their angle calibration values.
+
+The bridge calculates the combined angle and converts it to a 0–100 position. If the parent sensor has not supplied an angle yet, the relative position is not published as a valid reading.
+
+### External angle sensors
+
+The bridge subscribes to the configured MQTT topics for sensor-backed motors.
+
+A sensor payload can be:
+- A bare numeric value, for example `32.5`.
+- JSON containing an `angle` field, for example `{"angle": 32.5}`.
+
+The default JSON key is `angle`.
+
+**Important:** The WT901EWiFi does not natively publish MQTT messages. A separate adapter is required to convert its readings into MQTT messages. The WT901-to-MQTT adapter is not part of this repository.
+
+## Home Assistant entities
+
+For every configured motor, the bridge registers:
+
+- A Cover entity for opening, closing and stopping.
+- A Position sensor reporting a percentage.
+
+For sensor-backed motors, it additionally registers a Number entity for setting a target percentage.
+
+The Connect module firmware version is exposed as a diagnostic sensor.
+
+### Position and control limitations
+
+The current `ha_mqtt_sdk` COVER schema does not expose the Home Assistant MQTT Cover position-reporting fields required for a numeric position slider.
+
+Consequently:
+- The Cover entity reports a discrete state.
+- The separate Position sensor reports the percentage.
+- A sensor-backed motor also has a Number entity for target-position control.
+- Time-estimated motors cannot perform closed-loop target seeking because they have no physical position feedback.
+
+Time-estimated motors do not report a confirmed OPEN or CLOSED state based solely on a travel-time estimate.
+
+## Running
+
+Set the configuration file path:
+
+```bash
+export AUPING_BRIDGE_CONFIG=./config/config.yaml
+```
+
+Start the bridge:
+
+```bash
+python -m auping_connect_bridge.main
+```
+
+Alternatively, use the installed command:
+
+```bash
+auping-connect-bridge
+```
+
+The bridge registers Home Assistant entities, handles commands and periodically checks the Connect module's availability and firmware version.
+
+## Docker
+
+The repository includes Docker Compose configuration.
+
+```bash
+cp .env.example .env
+cp config/config.example.yaml config/config.yaml
+```
+
+Adjust the environment and configuration files, then start:
+
+```bash
+docker compose up -d
+```
+
+The supplied Compose configuration includes a local Mosquitto broker for isolated testing. For an existing Home Assistant installation, configure the bridge to use the MQTT broker already used by Home Assistant.
+
+## Development
+
+Install development dependencies:
+
+```bash
+pip install -e ".[dev]"
+```
+
+Run the complete CI checks:
+
+```bash
+make check
+```
+
+Run tests with coverage:
+
+```bash
+make coverage
+```
+
+Run individual checks:
+
+```bash
+ruff check .
+mypy auping_connect_bridge tests
+pytest -q
+```
+
+See:
+- [README_TEST.md](README_TEST.md) for the testing approach.
+- [CHANGELOG.md](CHANGELOG.md) for project changes.

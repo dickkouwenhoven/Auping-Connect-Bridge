@@ -19,7 +19,7 @@ beds:
         # role omitted: defaults to "head" for a 3-motor bed
         travel_time_up_ms: 13000
         travel_time_down_ms: 13000
-        position_source: time-estimate
+        position_source: time_estimate
         relative_to_motor: motor_2
         angle_closed_degrees: 0      # sensor reading, relative to back, when head is fully down
         angle_open_degrees: 45       # sensor reading, relative to back, when head is fully up

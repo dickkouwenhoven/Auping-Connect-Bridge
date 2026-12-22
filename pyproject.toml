@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "auping-connect-bridge"
-version = "0.1.0"
+version = "1.0.0"
 description = "Home Assistant / MQTT bridge for Auping motorized beds — reads and drives them over the Auping Connect module's local HTTP API."
 readme = "README.md"
 requires-python = ">=3.12"

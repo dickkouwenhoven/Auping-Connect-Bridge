@@ -1,61 +1,231 @@
+
 # Testing
 
-*I'm inferring this file's purpose from its name/convention in
-Dirigera-Bridge — if that repo's `README_TEST.md` follows a different
-template, tell me and I'll match it exactly instead.*
+This document describes the test strategy, test organization and quality checks for Auping Connect Bridge.
 
-## Philosophy
+## Testing philosophy
 
-Same constraints as Dirigera-Bridge: strict mypy/ruff compliance,
-explicit type annotations throughout, real collaborator objects
-wherever practical, and mocks/fakes only at the actual network-facing
-edges (the Auping device's HTTP API, the MQTT broker) — not between
-our own modules.
+The project aims for:
 
-## Test layout
+- Strict mypy type checking.
+- Ruff linting and import-order checks.
+- Automated unit and integration-style tests.
+- High test coverage.
+- Real project collaborators wherever practical.
+- Mocks and fakes at external I/O boundaries.
 
-- `tests/auping/test_client.py` — spins up a real `aiohttp.web` test
-  server (via `aiohttp.test_utils.TestServer`) that mimics the
-  Connect module's two endpoints, and points a real
-  `AupingConnectClient` at it. No mocking library — a real (local,
-  in-process) HTTP server is simpler and more representative than
-  mocking `aiohttp` internals.
-- `tests/test_config.py` — YAML config loading, topology resolution,
-  role defaults, all validation rules.
-- `tests/test_position.py` — time-estimate and sensor position
-  providers, pure logic, no I/O.
-- `tests/test_orchestrator.py` — command orchestration, motion
-  tracking, auto-settle timing. Uses a small in-file `FakeClient`
-  (duck-typed against `AupingConnectClient`) instead of hitting the
-  network.
-- `tests/test_state_mapping.py`, `test_angle.py`, `test_angle_payload.py`
-  — pure conversion/mapping functions, no fixtures needed.
-- `tests/test_plugin.py` — builds entities through **the real
-  `ha_mqtt_sdk`** (`create_entity`/`build_registration`, not a mock of
-  it) to catch drift between this bridge and the SDK's actual schema.
-  This is the one place a real upstream dependency's behavior is
-  exercised directly, deliberately — mocking it would hide exactly the
-  kind of schema mismatch that's already been found once (see the
-  README's "Known limitation").
+Tests must not require a physical Auping bed, a real Connect module, a running MQTT broker or a physical WT901 sensor.
 
-Nothing here talks to a real Auping device, a real MQTT broker, or a
-real WT901EWiFi — those require physical hardware and are exercised
-manually (`make docker-up` against your real setup), not in CI.
+## Test structure
 
-## Running
+### Auping API
+
+`tests/auping/test_client.py`
+
+Tests the asynchronous HTTP client using a local in-process HTTP test server.
+
+Covers:
+- HTTP requests to the Connect module.
+- Response handling.
+- Error handling.
+- Client lifecycle.
+
+`tests/auping/test_models.py`
+
+Tests the Auping protocol data models.
+
+### Configuration
+
+`tests/test_config.py`
+
+Tests:
+- YAML configuration loading.
+- Topology handling.
+- CBU resolution.
+- Motor role defaults.
+- Sensor configuration.
+- Relative motor configuration.
+- Invalid configurations and validation errors.
+
+### Position calculation
+
+`tests/test_position.py`
+
+Tests the position providers:
+- Time-estimated positions.
+- Sensor-backed positions.
+- Position updates and state handling.
+
+`tests/test_angle.py`
+
+Tests conversion of angles into 0–100 position percentages.
+
+`tests/test_angle_payload.py`
+
+Tests parsing of numeric and JSON sensor payloads.
+
+### Motor mapping and orchestration
+
+`tests/test_mapping.py`
+
+Tests conversion of configured beds and motors into Home Assistant entity specifications.
+
+`tests/test_orchestrator.py`
+
+Tests motor command orchestration, including:
+- Opening.
+- Closing.
+- Stopping.
+- Motion tracking.
+- Automatic settling.
+- Sensor-backed position seeking.
+- Relative motor position calculations.
+- Combined angles from a parent sensor and a time-estimated child motor.
+
+### Home Assistant integration
+
+`tests/test_plugin.py`
+
+Tests:
+- Home Assistant entity registration.
+- Cover, Position sensor and Number entities.
+- Command handling.
+- Position publication.
+- Availability updates.
+- Firmware diagnostic information.
+- Plugin lifecycle.
+
+The tests use the real `ha_mqtt_sdk` entity creation and registration functions where appropriate, so schema incompatibilities are not hidden by mocks.
+
+`tests/test_state_mapping.py`
+
+Tests conversion of motor actions and position information into Home Assistant cover states.
+
+`tests/test_main.py`
+
+Tests application startup, component wiring, signal handling and shutdown.
+
+### External sensor feed
+
+`tests/test_sensor_feed.py`
+
+Tests MQTT sensor ingestion, including:
+- Subscription to configured sensor topics.
+- Numeric payloads.
+- JSON payload handling.
+- Invalid payloads.
+- Updating sensor-backed position providers.
+- Relative sensor angle handling.
+- MQTT client startup and shutdown.
+
+## Running tests
+
+Run the complete test suite:
 
 ```bash
-make test     # everything
-make check    # + lint + typecheck
-
-# or directly:
 pytest -q
+```
+
+Or:
+
+```bash
+make test
+```
+
+Run one test file:
+
+```bash
+pytest tests/test_orchestrator.py -q
+```
+
+Run one individual test:
+
+```bash
+pytest tests/test_orchestrator.py::test_name -q
 ```
 
 ## Coverage
 
-Not yet measured here — Dirigera-Bridge's push to 100% pytest
-coverage was a dedicated, systematic pass; this project doesn't have
-one yet. `pytest-cov` isn't in the dev dependencies yet — add it
-(`pip install pytest-cov`, then `pytest --cov=auping_connect_bridge`) when that pass
-happens.
+Coverage is measured with `pytest-cov`.
+
+Run:
+
+```bash
+pytest --cov=auping_connect_bridge --cov-report=term-missing
+```
+
+Or:
+
+```bash
+make coverage
+```
+
+The latest verified local run reported:
+
+| Metric | Result |
+|---|---:|
+| Tests | 145 passed |
+| Statements | 829 |
+| Missed statements | 1 |
+| Total coverage | 99% |
+
+The one uncovered statement is the `if __name__ == "__main__": main()` entry point in `main.py`. It is deliberately left uncovered; the application startup functionality is tested separately.
+
+Coverage figures can change as the project develops. The figures above describe the verified run, not a permanent guarantee.
+
+## Static analysis and linting
+
+The project uses strict mypy and Ruff.
+
+Run mypy:
+
+```bash
+mypy auping_connect_bridge tests
+```
+
+Run Ruff:
+
+```bash
+ruff check .
+```
+
+Automatically fix supported Ruff issues:
+
+```bash
+ruff check . --fix
+```
+
+## Complete quality check
+
+Run all checks used by the project's Makefile:
+
+```bash
+make check
+```
+
+This runs:
+1. Ruff linting.
+2. Strict mypy type checking.
+3. The complete pytest suite.
+
+Coverage is available separately through `make coverage`.
+
+## Continuous integration
+
+GitHub Actions runs the project's automated quality checks.
+
+The CI checks do not communicate with physical Auping hardware or a real MQTT broker. Hardware-dependent behavior must be verified separately on the actual installation.
+
+## Hardware testing
+
+The following require a real installation:
+
+- Communication with the Auping Connect module.
+- Motor movement and direction.
+- Actual travel times.
+- MQTT connectivity in the Home Assistant environment.
+- External angle sensor data.
+- Calibration of closed and open angles.
+- Relative headrest/backrest position accuracy.
+
+In particular, the WT901EWiFi-to-MQTT transport requires a separate adapter. The bridge tests cover the MQTT ingestion side, not the physical sensor's WiFi protocol.
