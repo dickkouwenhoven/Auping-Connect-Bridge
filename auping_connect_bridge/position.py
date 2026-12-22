@@ -91,9 +91,7 @@ class TimeEstimatePositionProvider(PositionProvider):
             return
         elapsed_ms = (time.monotonic() - self._active_since) * 1000
         travel_ms = (
-            self._travel_up_ms
-            if self._active_action == MotorAction.UP
-            else self._travel_down_ms
+            self._travel_up_ms if self._active_action == MotorAction.UP else self._travel_down_ms
         )
         if travel_ms <= 0:
             return

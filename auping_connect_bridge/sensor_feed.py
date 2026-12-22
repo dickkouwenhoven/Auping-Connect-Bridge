@@ -147,9 +147,9 @@ class SensorFeed:
             parent_degrees = self._latest_raw_degrees.get(spec.relative_to_unique_id)
             if parent_degrees is None:
                 logger.warning(
-                    "Skipping reading for %s: no angle yet from its "
-                    "relative_to_motor parent (%s)",
-                    spec.unique_id, spec.relative_to_unique_id,
+                    "Skipping reading for %s: no angle yet from its relative_to_motor parent (%s)",
+                    spec.unique_id,
+                    spec.relative_to_unique_id,
                 )
                 return
             corrected_degrees = degrees - parent_degrees

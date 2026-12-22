@@ -151,9 +151,7 @@ class BridgeOrchestrator:
 
             total_degrees = parent_degrees + head_degrees
 
-            closed_degrees = (
-                parent.angle_closed_degrees + spec.angle_closed_degrees
-            )
+            closed_degrees = parent.angle_closed_degrees + spec.angle_closed_degrees
             open_degrees = parent.angle_open_degrees + spec.angle_open_degrees
 
             position = degrees_to_position(
@@ -169,9 +167,7 @@ class BridgeOrchestrator:
         """Return the estimated angle of a time-estimated motor."""
         runtime = self._motors.get(unique_id)
 
-        if runtime is None or not isinstance(
-            runtime.provider, TimeEstimatePositionProvider
-        ):
+        if runtime is None or not isinstance(runtime.provider, TimeEstimatePositionProvider):
             return None
 
         position = runtime.provider.current_position()
@@ -182,9 +178,9 @@ class BridgeOrchestrator:
         if spec.angle_closed_degrees is None or spec.angle_open_degrees is None:
             return None
 
-        return spec.angle_closed_degrees + (
-            position / 100.0
-        ) * (spec.angle_open_degrees - spec.angle_closed_degrees)
+        return spec.angle_closed_degrees + (position / 100.0) * (
+            spec.angle_open_degrees - spec.angle_closed_degrees
+        )
 
     def update_sensor_angle(self, unique_id: str, degrees: float) -> None:
         """Store the latest raw angle reported by a sensor."""
@@ -211,16 +207,12 @@ class BridgeOrchestrator:
         runtime = self._motors[unique_id]
         provider = runtime.provider
         if not isinstance(provider, SensorPositionProvider):
-            logger.warning(
-                "set_position ignored for %s: not a sensor-backed motor", unique_id
-            )
+            logger.warning("set_position ignored for %s: not a sensor-backed motor", unique_id)
             return
 
         current = provider.current_position()
         if current is None:
-            logger.warning(
-                "set_position ignored for %s: no sensor reading received yet", unique_id
-            )
+            logger.warning("set_position ignored for %s: no sensor reading received yet", unique_id)
             return
 
         target = max(0, min(100, target_percent))
@@ -283,7 +275,8 @@ class BridgeOrchestrator:
         # trustworthy regardless of how it ended.
         logger.warning(
             "set_position timed out before confirming arrival at %s%% for %s",
-            target, runtime.spec.unique_id,
+            target,
+            runtime.spec.unique_id,
         )
         # await self._publish_motion(runtime, MotorAction.STOP, confirmed=True)
         await self._send_stop_command(runtime)
@@ -323,9 +316,7 @@ class BridgeOrchestrator:
             duration_ms = _SENSOR_COMMAND_MAX_DURATION_MS
         else:
             duration_ms = (
-                spec.travel_time_up_ms
-                if action == MotorAction.UP
-                else spec.travel_time_down_ms
+                spec.travel_time_up_ms if action == MotorAction.UP else spec.travel_time_down_ms
             )
 
         command = MotorCommand.single_motor(

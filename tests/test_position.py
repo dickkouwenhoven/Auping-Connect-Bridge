@@ -90,4 +90,3 @@ def test_time_estimate_ignores_zero_travel_time() -> None:
     )
 
     assert provider.current_position() == 50
-

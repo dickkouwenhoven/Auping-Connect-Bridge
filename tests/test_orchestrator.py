@@ -62,7 +62,6 @@ def config() -> BridgeConfig:
     return BridgeConfig.from_dict(CONFIG_DICT)
 
 
-
 def relative_config() -> BridgeConfig:
     raw: dict[str, Any] = {
         "connect_module": {
@@ -134,7 +133,9 @@ async def test_motion_callback_fires_moving_then_settled(config: BridgeConfig) -
         events.append((spec.unique_id, action.name))
 
     orchestrator = BridgeOrchestrator(
-        config, client, on_motion_changed=on_motion_changed  # type: ignore[arg-type]
+        config,
+        client,  # type: ignore[arg-type]
+        on_motion_changed=on_motion_changed,
     )
 
     await orchestrator.open("bed_a_motor_1")
@@ -153,7 +154,9 @@ async def test_explicit_stop_cancels_pending_auto_settle(config: BridgeConfig) -
         events.append(action.name)
 
     orchestrator = BridgeOrchestrator(
-        config, client, on_motion_changed=on_motion_changed  # type: ignore[arg-type]
+        config,
+        client,  # type: ignore[arg-type]
+        on_motion_changed=on_motion_changed,
     )
 
     await orchestrator.open("bed_a_motor_1")
@@ -182,7 +185,9 @@ async def test_auto_settled_time_estimated_motor_reports_confirmed_endpoint(
             events.append((spec.unique_id, position, confirmed))
 
     orchestrator = BridgeOrchestrator(
-        config, client, on_motion_changed=on_motion_changed  # type: ignore[arg-type]
+        config,
+        client,  # type: ignore[arg-type]
+        on_motion_changed=on_motion_changed,
     )
 
     await orchestrator.open("bed_a_motor_1")
@@ -208,7 +213,9 @@ async def test_manually_interrupted_time_estimated_motor_is_not_confirmed(
             events.append((spec.unique_id, confirmed))
 
     orchestrator = BridgeOrchestrator(
-        config, client, on_motion_changed=on_motion_changed  # type: ignore[arg-type]
+        config,
+        client,  # type: ignore[arg-type]
+        on_motion_changed=on_motion_changed,
     )
 
     await orchestrator.open("bed_a_motor_1")
@@ -251,7 +258,9 @@ async def test_poll_status_forever_calls_on_status_then_stops() -> None:
         statuses.append(info.firmware)
 
     orchestrator = BridgeOrchestrator(
-        fast_config, client, on_status=on_status  # type: ignore[arg-type]
+        fast_config,
+        client,  # type: ignore[arg-type]
+        on_status=on_status,
     )
 
     task = asyncio.create_task(orchestrator.poll_status_forever())
@@ -368,7 +377,6 @@ async def test_manual_stop_cancels_pending_seek(
     assert len(client.sent_commands) == commands_after_manual_stop
 
 
-
 def test_position_readings_returns_all_motor_positions(
     config: BridgeConfig,
 ) -> None:
@@ -382,29 +390,29 @@ def test_position_readings_returns_all_motor_positions(
 
 def test_position_readings_waits_for_parent_sensor_angle() -> None:
     orchestrator = BridgeOrchestrator(
-        relative_config(), FakeClient()  # type: ignore[arg-type]
+        relative_config(),
+        FakeClient(),  # type: ignore[arg-type]
     )
 
     readings = orchestrator.position_readings()
 
     head_reading = next(
-        position for spec, position in readings
-        if spec.unique_id == "bed_a_motor_1"
+        position for spec, position in readings if spec.unique_id == "bed_a_motor_1"
     )
     assert head_reading is None
 
 
 def test_position_readings_combines_parent_and_child_angles() -> None:
     orchestrator = BridgeOrchestrator(
-        relative_config(), FakeClient()  # type: ignore[arg-type]
+        relative_config(),
+        FakeClient(),  # type: ignore[arg-type]
     )
     orchestrator.update_sensor_angle("bed_a_motor_2", 30)
 
     readings = orchestrator.position_readings()
 
     head_reading = next(
-        position for spec, position in readings
-        if spec.unique_id == "bed_a_motor_1"
+        position for spec, position in readings if spec.unique_id == "bed_a_motor_1"
     )
     assert head_reading == 29
 
@@ -449,7 +457,8 @@ def test_estimated_angle_degrees_calculates_angle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     orchestrator = BridgeOrchestrator(
-        relative_config(), FakeClient()  # type: ignore[arg-type]
+        relative_config(),
+        FakeClient(),  # type: ignore[arg-type]
     )
     runtime = orchestrator._motors["bed_a_motor_1"]
 
@@ -553,9 +562,7 @@ async def test_seek_timeout_sends_stop_command(
 
 @pytest.mark.asyncio
 async def test_poll_status_calls_unavailable_callback() -> None:
-    fast_config = BridgeConfig.from_dict(
-        dict(CONFIG_DICT, poll_interval_seconds=3600)
-    )
+    fast_config = BridgeConfig.from_dict(dict(CONFIG_DICT, poll_interval_seconds=3600))
     client = FakeClient()
     client.raise_on_get_config = AupingConnectError("Connection failed")
 
@@ -577,4 +584,3 @@ async def test_poll_status_calls_unavailable_callback() -> None:
 
     with pytest.raises(asyncio.CancelledError):
         await task
-

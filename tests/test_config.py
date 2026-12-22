@@ -213,7 +213,6 @@ def test_no_beds_is_rejected() -> None:
         BridgeConfig.from_dict(raw)
 
 
-
 def test_motor_without_default_role_is_rejected() -> None:
     raw = base_dict()
     raw["beds"][0]["motors"] = [

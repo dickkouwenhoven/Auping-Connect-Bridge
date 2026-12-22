@@ -137,12 +137,8 @@ class AupingPlugin(AsyncIntegrationPlugin):
         await sdk.register(self._firmware_entity)
 
     async def start(self) -> None:
-        self._poll_task = asyncio.create_task(
-            self._orchestrator.poll_status_forever()
-        )
-        self._position_task = asyncio.create_task(
-            self._publish_positions_forever()
-        )
+        self._poll_task = asyncio.create_task(self._orchestrator.poll_status_forever())
+        self._position_task = asyncio.create_task(self._publish_positions_forever())
 
     async def stop(self) -> None:
         if self._poll_task is not None:
@@ -248,7 +244,11 @@ class AupingPlugin(AsyncIntegrationPlugin):
         state = cover_state_for(action, position, position_is_confirmed=position_confirmed)
         logger.info(
             "motion_changed: %s action=%s position=%s confirmed=%s -> state=%s",
-            spec.unique_id, action, position, position_confirmed, state,
+            spec.unique_id,
+            action,
+            position,
+            position_confirmed,
+            state,
         )
         entity = self._cover_entities[spec.unique_id]
         await self._sdk.update_state(entity, state)

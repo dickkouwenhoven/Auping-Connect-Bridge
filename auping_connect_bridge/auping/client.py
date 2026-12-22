@@ -91,9 +91,7 @@ class AupingConnectClient:
         session = self._require_session()
         url = f"{self._base_url}/api/config"
         try:
-            async with session.get(
-                url, headers=self._headers, timeout=self._timeout
-            ) as response:
+            async with session.get(url, headers=self._headers, timeout=self._timeout) as response:
                 if response.status != 200:
                     raise AupingResponseError(
                         f"Unexpected status from {url}: {response.status}",

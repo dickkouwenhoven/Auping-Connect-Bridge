@@ -48,7 +48,4 @@ def test_estimated_stop_never_reports_closed_even_at_0() -> None:
 
 def test_estimated_stop_at_any_position_is_always_stopped() -> None:
     for position in (0, 4, 50, 96, 100):
-        assert (
-            cover_state_for(MotorAction.STOP, position, position_is_confirmed=False)
-            == "stopped"
-        )
+        assert cover_state_for(MotorAction.STOP, position, position_is_confirmed=False) == "stopped"

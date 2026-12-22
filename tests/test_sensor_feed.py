@@ -36,18 +36,13 @@ class FakeOrchestrator:
 
     def __init__(self, specs: list[MotorEntitySpec]) -> None:
         self._specs = specs
-        self._providers = {
-            spec.unique_id: SensorPositionProvider()
-            for spec in specs
-        }
+        self._providers = {spec.unique_id: SensorPositionProvider() for spec in specs}
         self.sensor_angles: dict[str, float] = {}
 
     def motor_specs(self) -> list[MotorEntitySpec]:
         return self._specs
 
-    def sensor_provider_for(
-        self, unique_id: str
-    ) -> SensorPositionProvider | None:
+    def sensor_provider_for(self, unique_id: str) -> SensorPositionProvider | None:
         return self._providers.get(unique_id)
 
     def update_sensor_angle(self, unique_id: str, degrees: float) -> None:

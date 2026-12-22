@@ -185,9 +185,7 @@ def resolve_cbu(configured_cbu: int | None, topology: Topology) -> int:
     if topology in (Topology.PUSHED_TOGETHER, Topology.SINGLE):
         return 0
     if configured_cbu is None:
-        raise ConfigError(
-            "Topology is 'independent' but a bed is missing 'cbu' (must be 1 or 2)."
-        )
+        raise ConfigError("Topology is 'independent' but a bed is missing 'cbu' (must be 1 or 2).")
     if configured_cbu not in (1, 2):
         raise ConfigError(
             f"Invalid cbu={configured_cbu!r} for independent topology; must be 1 or 2."
@@ -202,9 +200,7 @@ def _validate(config: BridgeConfig) -> None:
     if config.topology == Topology.INDEPENDENT:
         cbus = [bed.cbu for bed in config.beds]
         if len(cbus) != len(set(cbus)):
-            raise ConfigError(
-                "Independent topology requires each bed to have a distinct cbu."
-            )
+            raise ConfigError("Independent topology requires each bed to have a distinct cbu.")
 
     for bed in config.beds:
         _validate_bed(bed)
@@ -223,8 +219,7 @@ def _validate_bed(bed: BedConfig) -> None:
 
         if motor.motor_slot in seen_slots:
             raise ConfigError(
-                f"Bed '{bed.id}': motor slot '{motor.motor_slot}' configured "
-                "more than once."
+                f"Bed '{bed.id}': motor slot '{motor.motor_slot}' configured more than once."
             )
         seen_slots.add(motor.motor_slot)
 

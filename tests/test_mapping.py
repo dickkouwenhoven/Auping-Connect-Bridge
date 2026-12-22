@@ -35,7 +35,6 @@ def test_mapping_without_relative_motor() -> None:
     assert specs[0].relative_to_unique_id is None
 
 
-
 def test_mapping_uses_shared_device_for_pushed_together_topology() -> None:
     raw = {
         "connect_module": {

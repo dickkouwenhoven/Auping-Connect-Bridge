@@ -25,7 +25,6 @@ CONFIG_PAYLOAD = {
 }
 
 
-
 def make_app(
     motor_response: dict[str, Any],
     *,
@@ -68,9 +67,7 @@ async def test_send_motor_command_success() -> None:
     await server.start_server()
     try:
         host = f"{server.host}:{server.port}"
-        command = MotorCommand.single_motor(
-            Side.LEFT, "motor_2", MotorAction.DOWN, 30_000
-        )
+        command = MotorCommand.single_motor(Side.LEFT, "motor_2", MotorAction.DOWN, 30_000)
         async with AupingConnectClient(host, "abcdefgh") as client:
             await client.send_motor_command(command)
     finally:
@@ -190,4 +187,3 @@ async def test_stop_sends_stop_all_command() -> None:
             await client.stop(Side.BOTH)
     finally:
         await server.close()
-

@@ -17,4 +17,3 @@ def test_single_motor_rejects_unknown_motor_slot() -> None:
             MotorAction.UP,
             5_000,
         )
-
