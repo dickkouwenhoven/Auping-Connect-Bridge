@@ -5,23 +5,16 @@
 # can skip the `mosquitto` service below entirely.
 
 services:
-  mosquitto:
-    image: eclipse-mosquitto:2
-    ports:
-      - "${MOSQUITTO_PORT:-1883}:1883"
-    volumes:
-      - ./mosquitto/mosquitto.conf.example:/mosquitto/config/mosquitto.conf:ro
-      - mosquitto-data:/mosquitto/data
-
   bridge:
     build: .
-    depends_on:
-      - mosquitto
     volumes:
       - ${AUPING_BRIDGE_CONFIG_PATH:-./config/config.yaml}:/config/config.yaml:ro
     environment:
       AUPING_BRIDGE_CONFIG: /config/config.yaml
     restart: unless-stopped
+    networks:
+      - ha-net
 
-volumes:
-  mosquitto-data:
+networks:
+  ha-net:
+    external: true

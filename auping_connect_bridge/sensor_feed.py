@@ -140,6 +140,7 @@ class SensorFeed:
         # relative_to_motor parent, regardless of whether it has one
         # of its own.
         self._latest_raw_degrees[spec.unique_id] = degrees
+        self._orchestrator.update_sensor_angle(spec.unique_id, degrees)
 
         corrected_degrees = degrees
         if spec.relative_to_unique_id is not None:

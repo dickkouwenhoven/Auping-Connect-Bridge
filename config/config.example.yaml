@@ -19,17 +19,7 @@ beds:
         # role omitted: defaults to "head" for a 3-motor bed
         travel_time_up_ms: 13000
         travel_time_down_ms: 13000
-        position_source: sensor
-        sensor_topic: sensors/wt901/bed_a/head
-        # The head panel hinges off the TOP of the back panel, not off
-        # the fixed frame — so a sensor mounted on it reads its
-        # ABSOLUTE tilt (back's angle + head's own fold combined), not
-        # the head's fold angle relative to the back. relative_to_motor
-        # tells the bridge to subtract motor_2's (the back's) live
-        # angle before converting to a position. Only meaningful when
-        # the referenced motor is also sensor-backed. Calibrate
-        # angle_closed/open_degrees against the CORRECTED (relative)
-        # angle, not the raw sensor reading.
+        position_source: time-estimate
         relative_to_motor: motor_2
         angle_closed_degrees: 0      # sensor reading, relative to back, when head is fully down
         angle_open_degrees: 45       # sensor reading, relative to back, when head is fully up

@@ -59,3 +59,35 @@ def test_sensor_provider_clamps_to_valid_range() -> None:
     assert provider.current_position() == 100
     provider.update(-10)
     assert provider.current_position() == 0
+
+
+def test_time_estimate_moves_down_over_elapsed_time() -> None:
+    provider = TimeEstimatePositionProvider(
+        travel_time_up_ms=1000,
+        travel_time_down_ms=1000,
+    )
+    provider.set_known_position(80)
+    provider.on_command_sent(
+        MotorAction.DOWN,
+        started_at=time.monotonic() - 0.25,
+    )
+
+    position = provider.current_position()
+
+    assert position is not None
+    assert 50 <= position <= 60
+
+
+def test_time_estimate_ignores_zero_travel_time() -> None:
+    provider = TimeEstimatePositionProvider(
+        travel_time_up_ms=0,
+        travel_time_down_ms=1000,
+    )
+    provider.set_known_position(50)
+    provider.on_command_sent(
+        MotorAction.UP,
+        started_at=time.monotonic() - 0.5,
+    )
+
+    assert provider.current_position() == 50
+

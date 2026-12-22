@@ -144,11 +144,13 @@ def _make_sensor(motor: dict[str, Any], topic: str) -> None:
     motor["angle_open_degrees"] = 60
 
 
-def test_relative_to_motor_requires_sensor_position_source() -> None:
+def test_relative_to_motor_rejects_sensor_position_source() -> None:
     raw = base_dict()
-    # motor_1 stays time_estimate but declares relative_to_motor anyway.
-    raw["beds"][0]["motors"][0]["relative_to_motor"] = "motor_2"
+    motor = raw["beds"][0]["motors"][0]
+    _make_sensor(motor, "sensors/bed_a/head")
+    motor["relative_to_motor"] = "motor_2"
     _make_sensor(raw["beds"][0]["motors"][1], "sensors/bed_a/back")
+
     with pytest.raises(ConfigError, match="relative_to_motor is set"):
         BridgeConfig.from_dict(raw)
 
@@ -156,8 +158,9 @@ def test_relative_to_motor_requires_sensor_position_source() -> None:
 def test_relative_to_motor_rejects_self_reference() -> None:
     raw = base_dict()
     motor = raw["beds"][0]["motors"][0]
-    _make_sensor(motor, "sensors/bed_a/head")
     motor["relative_to_motor"] = "motor_1"
+    _make_sensor(raw["beds"][0]["motors"][1], "sensors/bed_a/back")
+
     with pytest.raises(ConfigError, match="cannot reference itself"):
         BridgeConfig.from_dict(raw)
 
@@ -165,42 +168,41 @@ def test_relative_to_motor_rejects_self_reference() -> None:
 def test_relative_to_motor_requires_existing_motor() -> None:
     raw = base_dict()
     motor = raw["beds"][0]["motors"][0]
-    _make_sensor(motor, "sensors/bed_a/head")
     motor["relative_to_motor"] = "motor_99"
+    _make_sensor(raw["beds"][0]["motors"][1], "sensors/bed_a/back")
+
     with pytest.raises(ConfigError, match="does not exist on this bed"):
         BridgeConfig.from_dict(raw)
 
 
 def test_relative_to_motor_requires_parent_to_be_sensor_backed() -> None:
     raw = base_dict()
-    motor = raw["beds"][0]["motors"][0]
-    _make_sensor(motor, "sensors/bed_a/head")
-    motor["relative_to_motor"] = "motor_2"  # motor_2 stays time_estimate
+    raw["beds"][0]["motors"][0]["relative_to_motor"] = "motor_2"
+    # motor_2 blijft time_estimate.
+
     with pytest.raises(ConfigError, match="must also be sensor-backed"):
-        BridgeConfig.from_dict(raw)
-
-
-def test_relative_to_motor_rejects_mutual_cycle() -> None:
-    raw = base_dict()
-    head, back = raw["beds"][0]["motors"][0], raw["beds"][0]["motors"][1]
-    _make_sensor(head, "sensors/bed_a/head")
-    _make_sensor(back, "sensors/bed_a/back")
-    head["relative_to_motor"] = "motor_2"
-    back["relative_to_motor"] = "motor_1"
-    with pytest.raises(ConfigError, match="cycle"):
         BridgeConfig.from_dict(raw)
 
 
 def test_relative_to_motor_succeeds_when_valid() -> None:
     raw = base_dict()
     head, back = raw["beds"][0]["motors"][0], raw["beds"][0]["motors"][1]
-    _make_sensor(head, "sensors/bed_a/head")
-    _make_sensor(back, "sensors/bed_a/back")
+
+    # Hoofdsteun: tijdgestuurd, relatief aan de rugleuning.
     head["relative_to_motor"] = "motor_2"
+    head["angle_closed_degrees"] = 0
+    head["angle_open_degrees"] = 45
+
+    # Rugleuning: sensor-gestuurd.
+    _make_sensor(back, "sensors/bed_a/back")
 
     config = BridgeConfig.from_dict(raw)
     bed_a = next(b for b in config.beds if b.id == "bed_a")
+
+    assert bed_a.motors[0].position_source == "time_estimate"
     assert bed_a.motors[0].relative_to_motor == "motor_2"
+    assert bed_a.motors[0].sensor_topic is None
+    assert bed_a.motors[1].position_source == "sensor"
     assert bed_a.motors[1].relative_to_motor is None
 
 
@@ -208,4 +210,50 @@ def test_no_beds_is_rejected() -> None:
     raw = base_dict()
     raw["beds"] = []
     with pytest.raises(ConfigError, match="At least one bed"):
+        BridgeConfig.from_dict(raw)
+
+
+
+def test_motor_without_default_role_is_rejected() -> None:
+    raw = base_dict()
+    raw["beds"][0]["motors"] = [
+        {
+            "id": "motor_4",
+            "travel_time_up_ms": 8000,
+            "travel_time_down_ms": 8000,
+        }
+    ]
+
+    with pytest.raises(ConfigError, match="no role and no default"):
+        BridgeConfig.from_dict(raw)
+
+
+def test_independent_topology_rejects_invalid_cbu() -> None:
+    raw = base_dict()
+    raw["beds"][0]["cbu"] = 3
+
+    with pytest.raises(ConfigError, match="Invalid cbu"):
+        BridgeConfig.from_dict(raw)
+
+
+def test_duplicate_motor_slot_is_rejected() -> None:
+    raw = base_dict()
+    raw["beds"][0]["motors"][1]["id"] = "motor_1"
+    raw["beds"][0]["motors"][1]["role"] = "back"
+
+    with pytest.raises(ConfigError, match="configured more than once"):
+        BridgeConfig.from_dict(raw)
+
+
+def test_relative_to_motor_rejects_cycle() -> None:
+    raw = base_dict()
+    head = raw["beds"][0]["motors"][0]
+    back = raw["beds"][0]["motors"][1]
+
+    head["relative_to_motor"] = "motor_2"
+
+    _make_sensor(back, "sensors/bed_a/back")
+    back["relative_to_motor"] = "motor_1"
+
+    with pytest.raises(ConfigError, match="reference each other"):
         BridgeConfig.from_dict(raw)

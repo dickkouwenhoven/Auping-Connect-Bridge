@@ -250,10 +250,10 @@ def _validate_bed(bed: BedConfig) -> None:
     for motor in bed.motors:
         if motor.relative_to_motor is None:
             continue
-        if motor.position_source != "sensor":
+        if motor.position_source == "sensor":
             raise ConfigError(
                 f"Bed '{bed.id}', motor '{motor.motor_slot}': relative_to_motor is "
-                "set but position_source is not 'sensor'."
+                "set but position_source is 'sensor'."
             )
         if motor.relative_to_motor == motor.motor_slot:
             raise ConfigError(

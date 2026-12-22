@@ -58,6 +58,7 @@ _BRIDGE_NAMESPACE = "auping_connect_bridge"
 # Suffix distinguishing a motor's "target position" NUMBER entity's
 # unique_id from its cover's own unique_id.
 _TARGET_SUFFIX = "_target"
+_POSITION_PUBLISH_INTERVAL_SECONDS = 0.25
 
 
 class AupingPlugin(AsyncIntegrationPlugin):
@@ -76,6 +77,8 @@ class AupingPlugin(AsyncIntegrationPlugin):
         self._target_number_entities: dict[str, Entity] = {}
         self._firmware_entity: Entity | None = None
         self._poll_task: asyncio.Task[None] | None = None
+        self._position_task: asyncio.Task[None] | None = None
+        self._last_position_values: dict[str, int] = {}
 
     @property
     def orchestrator(self) -> BridgeOrchestrator:
@@ -103,17 +106,17 @@ class AupingPlugin(AsyncIntegrationPlugin):
             await sdk.register(cover_entity, command_callback=self.handle_command)
             self._cover_entities[spec.unique_id] = cover_entity
 
-            if not spec.is_time_estimated:
-                position_entity = sdk.create_entity(
-                    domain=HADomain.SENSOR,
-                    name=f"{spec.entity_name} Position",
-                    unique_id=f"{spec.unique_id}_position",
-                    device_info=device_info,
-                    extra={"unit_of_measurement": "%"},
-                )
-                await sdk.register(position_entity)
-                self._position_sensor_entities[spec.unique_id] = position_entity
+            position_entity = sdk.create_entity(
+                domain=HADomain.SENSOR,
+                name=f"{spec.entity_name} Position",
+                unique_id=f"{spec.unique_id}_position",
+                device_info=device_info,
+                extra={"unit_of_measurement": "%"},
+            )
+            await sdk.register(position_entity)
+            self._position_sensor_entities[spec.unique_id] = position_entity
 
+            if not spec.is_time_estimated:
                 target_entity = sdk.create_entity(
                     domain=HADomain.NUMBER,
                     name=f"{spec.entity_name} Target %",
@@ -134,7 +137,12 @@ class AupingPlugin(AsyncIntegrationPlugin):
         await sdk.register(self._firmware_entity)
 
     async def start(self) -> None:
-        self._poll_task = asyncio.create_task(self._orchestrator.poll_status_forever())
+        self._poll_task = asyncio.create_task(
+            self._orchestrator.poll_status_forever()
+        )
+        self._position_task = asyncio.create_task(
+            self._publish_positions_forever()
+        )
 
     async def stop(self) -> None:
         if self._poll_task is not None:
@@ -143,12 +151,24 @@ class AupingPlugin(AsyncIntegrationPlugin):
                 await self._poll_task
             self._poll_task = None
 
+        if self._position_task is not None:
+            self._position_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._position_task
+            self._position_task = None
+
     async def handle_command(self, topic: str, payload: str) -> None:
         parsed = _parse_command_topic(topic)
         if parsed is None:
             logger.warning("Unrecognized command topic: %s", topic)
             return
         domain, unique_id = parsed
+        logger.info(
+            "HA command received: domain=%s unique_id=%s payload=%r",
+            domain,
+            unique_id,
+            payload,
+        )
 
         if domain == HADomain.COVER.value:
             await self._handle_cover_command(unique_id, payload)
@@ -182,15 +202,36 @@ class AupingPlugin(AsyncIntegrationPlugin):
     # keep the target-number entity's displayed value in sync too.
     # ------------------------------------------------------------
 
-    async def publish_sensor_reading(self, spec: MotorEntitySpec, position: int) -> None:
-        assert self._sdk is not None
-        sensor_entity = self._position_sensor_entities.get(spec.unique_id)
-        if sensor_entity is not None:
-            await self._sdk.update_state(sensor_entity, position)
+    async def publish_sensor_reading(
+        self,
+        spec: MotorEntitySpec,
+        position: int,
+    ) -> None:
+        """Publish a measured position and synchronize its target entity."""
+        await self._publish_position(spec, position)
 
+        assert self._sdk is not None
         target_entity = self._target_number_entities.get(spec.unique_id)
+
         if target_entity is not None:
             await self._sdk.update_state(target_entity, position)
+
+    async def _publish_position(
+        self,
+        spec: MotorEntitySpec,
+        position: int,
+    ) -> None:
+        """Publish a position only when its value has changed."""
+        if self._last_position_values.get(spec.unique_id) == position:
+            return
+
+        entity = self._position_sensor_entities.get(spec.unique_id)
+        if entity is None:
+            return
+
+        assert self._sdk is not None
+        await self._sdk.update_state(entity, position)
+        self._last_position_values[spec.unique_id] = position
 
     # ------------------------------------------------------------
     # Orchestrator callbacks
@@ -232,6 +273,26 @@ class AupingPlugin(AsyncIntegrationPlugin):
             entities.append(self._firmware_entity)
         for entity in entities:
             await self._sdk.update_availability(entity, online)
+
+    async def _publish_positions_forever(self) -> None:
+        """Publish estimated and measured motor positions to Home Assistant."""
+        while True:
+            for spec, position in self._orchestrator.position_readings():
+                if position is None:
+                    continue
+
+                if self._last_position_values.get(spec.unique_id) == position:
+                    continue
+
+                entity = self._position_sensor_entities.get(spec.unique_id)
+                if entity is None:
+                    continue
+
+                assert self._sdk is not None
+                await self._publish_position(spec, position)
+                self._last_position_values[spec.unique_id] = position
+
+            await asyncio.sleep(_POSITION_PUBLISH_INTERVAL_SECONDS)
 
 
 def _device_info_for(spec: MotorEntitySpec) -> DeviceInfo:

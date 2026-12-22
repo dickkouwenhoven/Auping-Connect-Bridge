@@ -1,10 +1,17 @@
 from __future__ import annotations
 
+import asyncio
+from dataclasses import replace
+from types import SimpleNamespace
+
+import auping_connect_bridge.sensor_feed as sensor_feed_module
+
 from ha_mqtt_sdk.config.mqtt import MQTTSettings
 
 from auping_connect_bridge.mapping import MotorEntitySpec
 from auping_connect_bridge.position import SensorPositionProvider
 from auping_connect_bridge.sensor_feed import SensorFeed
+
 
 BACK_SPEC = MotorEntitySpec(
     unique_id="bed_a_motor_2",
@@ -22,35 +29,28 @@ BACK_SPEC = MotorEntitySpec(
     relative_to_unique_id=None,
 )
 
-HEAD_SPEC = MotorEntitySpec(
-    unique_id="bed_a_motor_1",
-    device_id="bed_a",
-    device_name="Auping Bed (bed_a)",
-    entity_name="Head",
-    motor_slot="motor_1",
-    cbu=1,
-    is_time_estimated=False,
-    travel_time_up_ms=13000,
-    travel_time_down_ms=13000,
-    sensor_topic="sensors/bed_a/head",
-    angle_closed_degrees=0.0,
-    angle_open_degrees=45.0,
-    relative_to_unique_id="bed_a_motor_2",  # head hinges off the back
-)
-
 
 class FakeOrchestrator:
     """Duck-typed against BridgeOrchestrator's SensorFeed-facing surface."""
 
     def __init__(self, specs: list[MotorEntitySpec]) -> None:
         self._specs = specs
-        self._providers = {spec.unique_id: SensorPositionProvider() for spec in specs}
+        self._providers = {
+            spec.unique_id: SensorPositionProvider()
+            for spec in specs
+        }
+        self.sensor_angles: dict[str, float] = {}
 
     def motor_specs(self) -> list[MotorEntitySpec]:
         return self._specs
 
-    def sensor_provider_for(self, unique_id: str) -> SensorPositionProvider | None:
+    def sensor_provider_for(
+        self, unique_id: str
+    ) -> SensorPositionProvider | None:
         return self._providers.get(unique_id)
+
+    def update_sensor_angle(self, unique_id: str, degrees: float) -> None:
+        self.sensor_angles[unique_id] = degrees
 
 
 def make_feed(
@@ -70,10 +70,199 @@ def make_feed(
     return feed, orchestrator, readings
 
 
-async def test_motor_without_relative_to_uses_raw_degrees_directly() -> None:
+async def test_back_sensor_converts_raw_degrees_to_position() -> None:
     feed, orchestrator, readings = make_feed([BACK_SPEC])
 
-    await feed._handle_payload(BACK_SPEC, "30")  # midpoint of 0-60
+    await feed._handle_payload(BACK_SPEC, "30")
+
+    provider = orchestrator.sensor_provider_for(BACK_SPEC.unique_id)
+    assert provider is not None
+    assert provider.current_position() == 50
+    assert orchestrator.sensor_angles == {BACK_SPEC.unique_id: 30.0}
+    assert readings == [(BACK_SPEC.unique_id, 50)]
+
+
+async def test_back_sensor_stores_latest_angle() -> None:
+    feed, orchestrator, readings = make_feed([BACK_SPEC])
+
+    await feed._handle_payload(BACK_SPEC, "20")
+    await feed._handle_payload(BACK_SPEC, "35")
+
+    provider = orchestrator.sensor_provider_for(BACK_SPEC.unique_id)
+    assert provider is not None
+    assert provider.current_position() == 58
+    assert orchestrator.sensor_angles[BACK_SPEC.unique_id] == 35.0
+    assert readings == [
+        (BACK_SPEC.unique_id, 33),
+        (BACK_SPEC.unique_id, 58),
+    ]
+
+
+async def test_invalid_payload_does_not_update_sensor() -> None:
+    feed, orchestrator, readings = make_feed([BACK_SPEC])
+
+    await feed._handle_payload(BACK_SPEC, "invalid")
+
+    provider = orchestrator.sensor_provider_for(BACK_SPEC.unique_id)
+    assert provider is not None
+    assert provider.current_position() is None
+    assert orchestrator.sensor_angles == {}
+    assert readings == []
+
+
+async def test_sensor_feed_subscribes_only_to_sensor_motors() -> None:
+    feed, _, _ = make_feed([BACK_SPEC])
+
+    assert feed.has_subscriptions
+
+
+async def test_relative_sensor_subtracts_parent_angle() -> None:
+    parent = BACK_SPEC
+    child = replace(
+        BACK_SPEC,
+        unique_id="bed_a_motor_1",
+        entity_name="Head",
+        motor_slot="motor_1",
+        sensor_topic="sensors/bed_a/head",
+        relative_to_unique_id=parent.unique_id,
+    )
+    feed, orchestrator, readings = make_feed([parent, child])
+
+    await feed._handle_payload(parent, "10")
+    await feed._handle_payload(child, "40")
+
+    provider = orchestrator.sensor_provider_for(child.unique_id)
+    assert provider is not None
+    assert provider.current_position() == 50
+    assert readings[-1] == (child.unique_id, 50)
+
+
+async def test_relative_sensor_waits_for_parent_angle() -> None:
+    child = replace(
+        BACK_SPEC,
+        unique_id="bed_a_motor_1",
+        sensor_topic="sensors/bed_a/head",
+        relative_to_unique_id="bed_a_motor_2",
+    )
+    feed, orchestrator, readings = make_feed([BACK_SPEC, child])
+
+    await feed._handle_payload(child, "40")
+
+    provider = orchestrator.sensor_provider_for(child.unique_id)
+    assert provider is not None
+    assert provider.current_position() is None
+    assert readings == []
+
+
+async def test_sensor_feed_handles_missing_provider() -> None:
+    feed, orchestrator, readings = make_feed([BACK_SPEC])
+    orchestrator._providers.pop(BACK_SPEC.unique_id)
+
+    await feed._handle_payload(BACK_SPEC, "30")
+
+    assert orchestrator.sensor_angles[BACK_SPEC.unique_id] == 30
+    assert readings == []
+
+
+async def test_sensor_feed_without_reading_callback() -> None:
+    orchestrator = FakeOrchestrator([BACK_SPEC])
+    feed = SensorFeed(
+        MQTTSettings(host="localhost"),
+        orchestrator,  # type: ignore[arg-type]
+    )
+
+    await feed._handle_payload(BACK_SPEC, "30")
+
+    provider = orchestrator.sensor_provider_for(BACK_SPEC.unique_id)
+    assert provider is not None
+    assert provider.current_position() == 50
+
+
+async def test_sensor_feed_start_and_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeMQTTClient:
+        def __init__(self, **kwargs: object) -> None:
+            self.subscriptions: list[str] = []
+            self.exited = False
+
+        async def __aenter__(self) -> FakeMQTTClient:
+            return self
+
+        async def __aexit__(
+            self,
+            exc_type: object,
+            exc: object,
+            traceback: object,
+        ) -> None:
+            self.exited = True
+
+        async def subscribe(self, topic: str) -> None:
+            self.subscriptions.append(topic)
+
+        @property
+        def messages(self):
+            async def message_stream():
+                await asyncio.Event().wait()
+                yield None
+
+            return message_stream()
+
+    monkeypatch.setattr(
+        sensor_feed_module.aiomqtt,
+        "Client",
+        FakeMQTTClient,
+    )
+
+    feed, _, _ = make_feed([BACK_SPEC])
+
+    await feed.start()
+
+    assert feed._client is not None
+    assert feed._client.subscriptions == [BACK_SPEC.sensor_topic]
+
+    await feed.stop()
+
+    assert feed._client is None
+
+
+async def test_sensor_feed_start_without_subscriptions() -> None:
+    feed, _, _ = make_feed([])
+
+    await feed.start()
+
+    assert feed._client is None
+    assert feed.has_subscriptions is False
+
+
+async def test_sensor_feed_stop_without_start() -> None:
+    feed, _, _ = make_feed([BACK_SPEC])
+
+    await feed.stop()
+
+    assert feed._client is None
+
+async def test_sensor_feed_listen_processes_messages() -> None:
+    feed, orchestrator, readings = make_feed([BACK_SPEC])
+
+    class FakeMQTTClient:
+        @property
+        def messages(self):
+            async def message_stream():
+                yield SimpleNamespace(
+                    topic="sensors/unknown",
+                    payload=b"30",
+                )
+                yield SimpleNamespace(
+                    topic=BACK_SPEC.sensor_topic,
+                    payload=b"30",
+                )
+
+            return message_stream()
+
+    feed._client = FakeMQTTClient()  # type: ignore[assignment]
+
+    await feed._listen()
 
     provider = orchestrator.sensor_provider_for(BACK_SPEC.unique_id)
     assert provider is not None
@@ -81,48 +270,26 @@ async def test_motor_without_relative_to_uses_raw_degrees_directly() -> None:
     assert readings == [(BACK_SPEC.unique_id, 50)]
 
 
-async def test_relative_motor_subtracts_parents_latest_degrees() -> None:
-    feed, orchestrator, readings = make_feed([HEAD_SPEC, BACK_SPEC])
+async def test_sensor_feed_listen_handles_string_payload() -> None:
+    feed, orchestrator, readings = make_feed([BACK_SPEC])
 
-    # Back reports first: raw 20 degrees -> stored as the parent's
-    # latest known angle for the head's future correction.
-    await feed._handle_payload(BACK_SPEC, "20")
-    # Head's own sensor reads 35 degrees ABSOLUTE (back's 20 + head's
-    # own 15-degree fold) -> corrected should be 35 - 20 = 15, and
-    # head's range is 0-45, so 15/45 * 100 = 33%.
-    await feed._handle_payload(HEAD_SPEC, "35")
+    class FakeMQTTClient:
+        @property
+        def messages(self):
+            async def message_stream():
+                yield SimpleNamespace(
+                    topic=BACK_SPEC.sensor_topic,
+                    payload="30",
+                )
 
-    head_provider = orchestrator.sensor_provider_for(HEAD_SPEC.unique_id)
-    assert head_provider is not None
-    assert head_provider.current_position() == 33
-    assert (HEAD_SPEC.unique_id, 33) in readings
+            return message_stream()
 
+    feed._client = FakeMQTTClient()  # type: ignore[assignment]
 
-async def test_relative_motor_skipped_until_parent_has_reported() -> None:
-    feed, orchestrator, readings = make_feed([HEAD_SPEC, BACK_SPEC])
+    await feed._listen()
 
-    # Head reports BEFORE the back ever has — no parent angle to
-    # correct against, so this reading must be dropped, not guessed.
-    await feed._handle_payload(HEAD_SPEC, "35")
+    provider = orchestrator.sensor_provider_for(BACK_SPEC.unique_id)
+    assert provider is not None
+    assert provider.current_position() == 50
+    assert readings == [(BACK_SPEC.unique_id, 50)]
 
-    head_provider = orchestrator.sensor_provider_for(HEAD_SPEC.unique_id)
-    assert head_provider is not None
-    assert head_provider.current_position() is None
-    assert readings == []
-
-
-async def test_relative_motor_uses_most_recent_parent_reading() -> None:
-    feed, orchestrator, readings = make_feed([HEAD_SPEC, BACK_SPEC])
-
-    await feed._handle_payload(BACK_SPEC, "20")
-    await feed._handle_payload(HEAD_SPEC, "35")  # corrected: 15 -> 33%
-
-    # Back moves further; head hasn't changed its own fold, but a new
-    # head reading should now correct against the UPDATED back angle.
-    await feed._handle_payload(BACK_SPEC, "30")
-    await feed._handle_payload(HEAD_SPEC, "45")  # corrected: 45-30=15 -> still 33%
-
-    head_provider = orchestrator.sensor_provider_for(HEAD_SPEC.unique_id)
-    assert head_provider is not None
-    assert head_provider.current_position() == 33
-    assert readings[-1] == (HEAD_SPEC.unique_id, 33)

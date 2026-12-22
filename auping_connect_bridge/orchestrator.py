@@ -26,6 +26,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
+from auping_connect_bridge.angle import degrees_to_position
 from auping_connect_bridge.auping import (
     AupingConnectClient,
     AupingConnectError,
@@ -74,7 +75,6 @@ _SEEK_POLL_INTERVAL_SECONDS = 0.25
 # before we detect arrival.
 _SEEK_SAFETY_MARGIN = 1.5
 _SEEK_MIN_MARGIN_MS = 1000
-# Safety timeout for sensor-controlled motor commands.
 _SENSOR_COMMAND_MAX_DURATION_MS = 50_000
 
 
@@ -107,6 +107,7 @@ class BridgeOrchestrator:
             spec.unique_id: _MotorRuntime(spec=spec, provider=_make_provider(spec))
             for spec in specs
         }
+        self._sensor_angles: dict[str, float] = {}
 
     def sensor_provider_for(self, unique_id: str) -> SensorPositionProvider | None:
         """Look up a motor's provider if it's sensor-backed, for feeding
@@ -120,6 +121,73 @@ class BridgeOrchestrator:
         external sensor subscriptions keyed by sensor_topic.
         """
         return [runtime.spec for runtime in self._motors.values()]
+
+    def position_readings(self) -> list[tuple[MotorEntitySpec, int | None]]:
+        """Return measured, estimated, or combined motor positions."""
+        readings: list[tuple[MotorEntitySpec, int | None]] = []
+
+        for runtime in self._motors.values():
+            spec = runtime.spec
+
+            if spec.relative_to_unique_id is None:
+                readings.append((spec, runtime.provider.current_position()))
+                continue
+
+            parent_degrees = self._sensor_angles.get(spec.relative_to_unique_id)
+            if parent_degrees is None:
+                readings.append((spec, None))
+                continue
+
+            head_degrees = self.estimated_angle_degrees(spec.unique_id)
+            if head_degrees is None:
+                head_degrees = spec.angle_closed_degrees
+
+            parent = self._motors[spec.relative_to_unique_id].spec
+
+            assert parent.angle_closed_degrees is not None
+            assert parent.angle_open_degrees is not None
+            assert spec.angle_closed_degrees is not None
+            assert spec.angle_open_degrees is not None
+
+            total_degrees = parent_degrees + head_degrees
+            closed_degrees = (
+                parent.angle_closed_degrees + spec.angle_closed_degrees
+            )
+            open_degrees = parent.angle_open_degrees + spec.angle_open_degrees
+
+            position = degrees_to_position(
+                total_degrees,
+                closed_degrees,
+                open_degrees,
+            )
+            readings.append((spec, position))
+
+        return readings
+
+    def estimated_angle_degrees(self, unique_id: str) -> float | None:
+        """Return the estimated angle of a time-estimated motor."""
+        runtime = self._motors.get(unique_id)
+
+        if runtime is None or not isinstance(
+            runtime.provider, TimeEstimatePositionProvider
+        ):
+            return None
+
+        position = runtime.provider.current_position()
+        if position is None:
+            return None
+
+        spec = runtime.spec
+        if spec.angle_closed_degrees is None or spec.angle_open_degrees is None:
+            return None
+
+        return spec.angle_closed_degrees + (
+            position / 100.0
+        ) * (spec.angle_open_degrees - spec.angle_closed_degrees)
+
+    def update_sensor_angle(self, unique_id: str, degrees: float) -> None:
+        """Store the latest raw angle reported by a sensor."""
+        self._sensor_angles[unique_id] = degrees
 
     async def open(self, unique_id: str) -> None:
         await self._drive(unique_id, MotorAction.UP)
@@ -159,8 +227,18 @@ class BridgeOrchestrator:
             return
 
         action = MotorAction.UP if target > current else MotorAction.DOWN
+
         command_duration_ms = _SENSOR_COMMAND_MAX_DURATION_MS
-        
+
+        # distance = abs(target - current)
+        # base_travel_ms = (
+        #     runtime.spec.travel_time_up_ms
+        #    if action == MotorAction.UP
+        #    else runtime.spec.travel_time_down_ms
+        # )
+        # estimated_ms = base_travel_ms * (distance / 100)
+        # command_duration_ms = int(estimated_ms * _SEEK_SAFETY_MARGIN) + _SEEK_MIN_MARGIN_MS
+
         self._cancel_pending_settle(runtime)
         self._cancel_pending_seek(runtime)
 
@@ -206,6 +284,7 @@ class BridgeOrchestrator:
             "set_position timed out before confirming arrival at %s%% for %s",
             target, runtime.spec.unique_id,
         )
+        # await self._publish_motion(runtime, MotorAction.STOP, confirmed=True)
         await self._send_stop_command(runtime)
 
     async def _send_stop_command(self, runtime: _MotorRuntime) -> None:
@@ -238,6 +317,8 @@ class BridgeOrchestrator:
         sensor_backed = isinstance(runtime.provider, SensorPositionProvider)
 
         if sensor_backed:
+            # The sensor determines the actual position.
+            # TimeInMs is only a safety limit; HA STOP ends manual movement.
             duration_ms = _SENSOR_COMMAND_MAX_DURATION_MS
         else:
             duration_ms = (
@@ -258,17 +339,15 @@ class BridgeOrchestrator:
         if isinstance(runtime.provider, TimeEstimatePositionProvider):
             runtime.provider.on_command_sent(action)
 
-        await self._publish_motion(
-            runtime,
-            action,
-            confirmed=sensor_backed,
-        )
+        confirmed = sensor_backed
+
+        await self._publish_motion(runtime, action, confirmed=confirmed)
 
         if not sensor_backed:
             runtime.settle_task = asyncio.create_task(
                 self._auto_settle(runtime, duration_ms, action)
             )
-    
+
     async def _auto_settle(
         self, runtime: _MotorRuntime, duration_ms: int, action: MotorAction
     ) -> None:
